@@ -57,6 +57,20 @@ func (b *Bot) SendMessage(ctx context.Context, params *SendMessageParams) (*mode
 	return mes, err
 }
 
+// SendRichMessage https://core.telegram.org/bots/api#sendrichmessage
+func (b *Bot) SendRichMessage(ctx context.Context, params *SendRichMessageParams) (*models.Message, error) {
+	result := &models.Message{}
+	err := b.rawRequest(ctx, "sendRichMessage", params, result)
+	return result, err
+}
+
+// SendRichMessageDraft https://core.telegram.org/bots/api#sendrichmessagedraft
+func (b *Bot) SendRichMessageDraft(ctx context.Context, params *SendRichMessageDraftParams) (bool, error) {
+	var result bool
+	err := b.rawRequest(ctx, "sendRichMessageDraft", params, &result)
+	return result, err
+}
+
 // ForwardMessage https://core.telegram.org/bots/api#forwardmessage
 func (b *Bot) ForwardMessage(ctx context.Context, params *ForwardMessageParams) (*models.Message, error) {
 	result := &models.Message{}

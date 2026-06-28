@@ -6,24 +6,38 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/go-telegram/bot/models"
 )
 
 type httpClient struct {
-	resp      string
-	reqFields map[string]string
-	t         *testing.T
+	resp            string
+	reqFields       map[string]string
+	reqAbsentFields []string
+	reqMethod       string
+	t               *testing.T
 }
 
 func (c *httpClient) Do(req *http.Request) (*http.Response, error) {
+	if c.reqMethod != "" && c.reqMethod != req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:] {
+		c.t.Errorf("invalid method %q, expect %q", req.URL.Path, c.reqMethod)
+		return nil, fmt.Errorf("invalid method %q, expect %q", req.URL.Path, c.reqMethod)
+	}
+
 	if c.reqFields != nil {
 		for k, v := range c.reqFields {
 			if v != req.FormValue(k) {
 				c.t.Errorf("invalid field %q value %q, expect %q", k, req.FormValue(k), v)
 				return nil, fmt.Errorf("invalid field %q value %q, expect %q", k, req.FormValue(k), v)
 			}
+		}
+	}
+	for _, k := range c.reqAbsentFields {
+		if req.Form.Has(k) {
+			c.t.Errorf("unexpected field %q value %q", k, req.FormValue(k))
+			return nil, fmt.Errorf("unexpected field %q value %q", k, req.FormValue(k))
 		}
 	}
 
@@ -130,6 +144,45 @@ func TestBot_Methods(t *testing.T) {
 		})
 		assertNoErr(t, err)
 		assertEqualString(t, "bar", resp.Text)
+	})
+
+	t.Run("SendRichMessage", func(t *testing.T) {
+		c := &httpClient{t: t, reqMethod: "sendRichMessage", resp: `{"message_id":7,"rich_message":{"blocks":[{"type":"table","cells":[]}],"is_rtl":true}}`, reqFields: map[string]string{
+			"chat_id":      "123",
+			"rich_message": `{"html":"\u003ctable\u003e\u003c/table\u003e","is_rtl":true,"skip_entity_detection":true}`,
+		}}
+		b := &Bot{client: c}
+		resp, err := b.SendRichMessage(context.Background(), &SendRichMessageParams{
+			ChatID: 123,
+			RichMessage: models.InputRichMessage{
+				HTML:                "<table></table>",
+				IsRTL:               true,
+				SkipEntityDetection: true,
+			},
+		})
+		assertNoErr(t, err)
+		assertEqualInt(t, 7, resp.ID)
+		if resp.RichMessage == nil || len(resp.RichMessage.Blocks) != 1 || !resp.RichMessage.IsRTL {
+			t.Fatalf("unexpected rich message %#v", resp.RichMessage)
+		}
+	})
+
+	t.Run("SendRichMessageDraft", func(t *testing.T) {
+		c := &httpClient{t: t, reqMethod: "sendRichMessageDraft", resp: `true`, reqFields: map[string]string{
+			"chat_id":      "123",
+			"draft_id":     "4",
+			"rich_message": `{"markdown":"**working**"}`,
+		}}
+		b := &Bot{client: c}
+		resp, err := b.SendRichMessageDraft(context.Background(), &SendRichMessageDraftParams{
+			ChatID:  123,
+			DraftID: 4,
+			RichMessage: models.InputRichMessage{
+				Markdown: "**working**",
+			},
+		})
+		assertNoErr(t, err)
+		assertTrue(t, resp)
 	})
 
 	t.Run("ForwardMessage", func(t *testing.T) {
@@ -1028,6 +1081,24 @@ func TestBot_Methods(t *testing.T) {
 		})
 		assertNoErr(t, err)
 		assertEqualString(t, "foo", resp.Text)
+	})
+
+	t.Run("EditMessageTextRichMessage", func(t *testing.T) {
+		c := &httpClient{t: t, reqMethod: "editMessageText", resp: `{"message_id":7}`, reqFields: map[string]string{
+			"chat_id":      "123",
+			"message_id":   "7",
+			"rich_message": `{"html":"hello"}`,
+		}, reqAbsentFields: []string{"text"}}
+		b := &Bot{client: c}
+		resp, err := b.EditMessageText(context.Background(), &EditMessageTextParams{
+			ChatID:    123,
+			MessageID: 7,
+			RichMessage: &models.InputRichMessage{
+				HTML: "hello",
+			},
+		})
+		assertNoErr(t, err)
+		assertEqualInt(t, 7, resp.ID)
 	})
 
 	t.Run("EditMessageCaption", func(t *testing.T) {
